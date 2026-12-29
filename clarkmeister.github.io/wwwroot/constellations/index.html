@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word constellations | Arthur Clark</title>
+<meta name="description" content="Type a word and watch it become a constellation, with its own myth and tune.">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" href="/favicon.png">
+<style>
+  :root { --ink:#f3ead6; --soft:#b9c3d6; --brass:#e2b866; --ground:#04070d; }
+  * { box-sizing:border-box; margin:0; }
+  html,body { height:100%; }
+  body {
+    background:#0a1428; color:var(--ink); overflow:hidden;
+    font-family:"Palatino Linotype","Book Antiqua",Palatino,"URW Palladio L",Georgia,serif;
+  }
+  canvas { position:fixed; inset:0; width:100%; height:100%; }
+  main {
+    position:fixed; inset:auto 0 0 0; display:flex; flex-direction:column; align-items:center;
+    padding:0 20px max(26px, env(safe-area-inset-bottom)); text-align:center;
+  }
+  #story { max-width:38rem; min-height:8.6rem; margin-bottom:clamp(22px,5vh,48px); }
+  h1 { font-weight:400; font-style:italic; font-size:clamp(1.9rem,5vw,2.9rem); line-height:1.15; text-wrap:balance; }
+  #story p { margin-top:.55rem; font-size:clamp(1rem,2.2vw,1.14rem); line-height:1.5; color:var(--soft); text-wrap:balance; overflow-wrap:anywhere; }
+  h1, #story p { opacity:0; }
+  #story.show h1, #story.show p { opacity:1; transition:opacity 1.3s ease; }
+  #story.show #l1 { transition-delay:.7s; }
+  #story.show #l2 { transition-delay:1.7s; }
+  form { display:flex; width:min(25rem,100%); border-bottom:1px solid #8391ab; transition:border-color .2s; }
+  form:focus-within { border-color:var(--brass); }
+  input, button { font:inherit; color:inherit; background:none; border:0; }
+  input { flex:1; min-width:0; padding:.6rem .2rem; font-size:1.2rem; outline:none; caret-color:var(--brass); }
+  input::placeholder { color:#94a0b8; opacity:1; font-style:italic; }
+  button { padding:.6rem .5rem .6rem 1rem; color:var(--brass); cursor:pointer; font-size:1.05rem; white-space:nowrap; }
+  button:hover { color:var(--ink); }
+  button:focus-visible { outline:2px solid var(--brass); outline-offset:-2px; }
+  main { pointer-events:none; } form { pointer-events:auto; }
+  #sound { position:fixed; top:4px; right:8px; padding:.6rem .8rem; font-size:.95rem; color:var(--soft); z-index:2; }
+  #home { position:fixed; top:4px; left:8px; padding:.6rem .8rem; font-size:.95rem; line-height:normal; color:var(--soft); text-decoration:none; z-index:2; }
+  #home:hover { color:var(--ink); }
+  #home:focus-visible { outline:2px solid var(--brass); outline-offset:-2px; }
+  #past button {
+    position:fixed; padding:0 4px 2px; font-size:.86rem; font-style:italic; color:var(--soft);
+    display:flex; align-items:flex-end; justify-content:center; animation:arrive .5s .8s both;
+  }
+  #past span { overflow:hidden; text-overflow:ellipsis; text-shadow:0 0 4px #0a1428, 0 0 4px #0a1428; }
+  #past button:hover, #sound:hover { color:var(--ink); }
+  @keyframes arrive { from { opacity:0; } }
+  @media (prefers-reduced-motion:reduce) { #past button { animation:none; } }
+  @media (prefers-reduced-motion:reduce) { #story.show h1, #story.show p { transition:none; } }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+  <div id="story" aria-live="polite"><h1 id="name"></h1><p id="l1"></p><p id="l2"></p></div>
+  <form id="ask" autocomplete="off">
+    <input id="word" maxlength="70" aria-label="A word, a name or a wish" placeholder="A name, a pet, “I wish…”" autofocus spellcheck="false">
+    <button>Light it</button>
+  </form>
+</main>
+<nav id="past" aria-label="Words already in the sky"></nav>
+<a id="home" href="/">← Arthur Clark</a>
+<button id="sound" type="button">Sound on</button>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+/* ---------- The same word always gives the same numbers ---------- */
+const tidy = s => s.normalize("NFC").trim().replace(/\s+/g, " ");
+function randomFrom(text) {
+  let a = 1779033703, b = 3144134277, c = 1013904242, d = 2773480762;
+  for (let i = 0; i < text.length; i++) {
+    const k = text.charCodeAt(i);
+    a = b ^ Math.imul(a ^ k, 597399067);  b = c ^ Math.imul(b ^ k, 2869860233);
+    c = d ^ Math.imul(c ^ k, 951274213);  d = a ^ Math.imul(d ^ k, 2716044179);
+  }
+  const next = () => {
+    const t = (a + b | 0) + d | 0;
+    d = d + 1 | 0; a = b ^ b >>> 9; b = c + (c << 3) | 0;
+    c = (c << 21 | c >>> 11) + t | 0;
+    return (t >>> 0) / 4294967296;
+  };
+  for (let i = 0; i < 20; i++) next();
+  return next;
+}
+
+/* ---------- Myths ---------- */
+const CREATURES = ["heron","fox","moth","otter","hare","owl","whale","badger","crane","stag","tortoise","magpie","wolf","eel","goat","swan","bear","cricket","lynx","seahorse","raven","hedgehog","octopus","horse","snail","kingfisher","dragon","goose"];
+const TEMPERS = ["Patient","Sleepless","Borrowed","Crooked","Quiet","Stubborn","Lantern","Barefoot","Second","Wandering","Laughing","Salt","Homesick","Paper","Unhurried","Copper","Midnight","Forgetful","Winter","Brave","Whistling","Lost","Velvet","Last"];
+const ORIGINS = [
+  "The sea swallowed {w} once and could not sleep, until {a} dived down to fetch it back.",
+  "Before there were maps, {a} walked the edge of the world calling {w} until something answered.",
+  "The moon forgot every word but {w}, and {a} sat up with it until the others came back.",
+  "Long ago {a} traded its shadow to the night for a single word, and the word was {w}.",
+  "One winter ran so long that people had nothing left to say, until {a} came in from the snow with {w}.",
+  "Somebody whispered {w} down a well, and seven years later {a} climbed out carrying it.",
+  "The wind stole {w} from an open window, and {a} chased it over nine hills.",
+  "When names were first handed out, {w} rolled under the table, and only {a} saw where it went.",
+  "Deep in the forest {a} found {w} scratched inside an acorn, and never told the trees what it meant.",
+  "The first lighthouse burned no oil, only the word {w}, and {a} kept it lit.",
+  "Thunder was a shy thing until {a} taught it to say {w}.",
+  "Every river claimed to have said {w} first, and {a} was asked to judge."
+];
+const ENDINGS = [
+  "It climbed the dark like a staircase afterwards, and left a light on each of {n} steps.",
+  "It keeps watch up there now, and leans a little closer whenever the word is spoken.",
+  "It went home by way of the sky, and those {n} lights are its footprints.",
+  "Sailors say it will come down again on the night nobody needs it.",
+  "It was paid in stars, {n} of them, and has worn them all at once ever since.",
+  "No one saw it leave, but the next evening the sky had {n} more stars than before.",
+  "It fell asleep up there afterwards, and nobody has had the heart to wake it.",
+  "Offered any place in the world to rest, it thought for a while and pointed up.",
+  "The night hung it where everyone could see, so the story would never need a book.",
+  "It tripped on the way home and spilled {n} lights, which nobody has tidied up since."
+];
+const WISH_ORIGINS = [
+  "Someone breathed {w} into the last hour of 2026, and {a} caught it before it touched the ground.",
+  "On the first night of 2027, {w} was still too small to see, so {a} carried it up to where it could grow.",
+  "There is {a} that collects the wishes people are shy about, and {w} was the one it would not put down."
+];
+const WISH_ENDINGS = [
+  "It holds the wish there all year, and the brightest star is yours.",
+  "Each of its {n} stars is a night it stayed up to keep the wish warm.",
+  "It will not say when, only that it has never dropped one yet."
+];
+const COUNT = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"];
+const WISH = /\b(2027|wish|wishes|wishing|i hope|i want|resolution|new year'?s?)\b/i;
+const WISH_LEAD = /^(my |a )?((2027|new year'?s?) )?(wish|resolution)( for 2027)?( is)?( to| that)?\s*[:,-]?\s+|^i (wish|hope|want)( to| that| for)?\s+/i;
+
+/* ---------- Music ---------- */
+const SCALES = [[0,2,4,7,9],[0,3,5,7,10],[0,2,5,7,9],[0,2,3,7,9]];
+let audio = null, master = null, voice = null, muted = false;
+try { muted = localStorage.getItem("constellations-muted") === "1"; } catch {}
+function chime(ac, out, freq, when, loud, ring) {
+  [[1, 1], [2, .28], [3.01, .1]].forEach(([mult, amp]) => {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = freq * mult;
+    g.gain.setValueAtTime(0, when);
+    g.gain.linearRampToValueAtTime(loud * amp, when + .012);
+    g.gain.exponentialRampToValueAtTime(.0001, when + ring / mult);
+    o.connect(g).connect(out); o.start(when); o.stop(when + ring / mult + .05);
+  });
+}
+function sing(ac, out, c, start, close) {
+  const echo = ac.createDelay(1), back = ac.createGain(), wet = ac.createGain(), v = ac.createGain();
+  echo.delayTime.value = .31; back.gain.value = .38; wet.gain.value = .3;
+  v.connect(out); v.connect(echo); echo.connect(back).connect(echo); echo.connect(wet).connect(out);
+  for (const s of c.stars) chime(ac, v, s.note, start + s.at / 1000, .07 + s.size * .02, 1.8);
+  chime(ac, v, c.home, start + close / 1000, .11, 3.5);
+  chime(ac, v, c.home * 1.5, start + close / 1000 + .09, .07, 3.5);
+}
+function play(c, wait, close) {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  if (!audio) { audio = new Audio(); master = audio.createGain(); master.gain.value = muted ? 0 : 1; master.connect(audio.destination); }
+  audio.resume();
+  const t = audio.currentTime;
+  if (voice) { const v = voice; v.gain.setTargetAtTime(0, t, .12); setTimeout(() => v.disconnect(), 900); }
+  voice = audio.createGain(); voice.connect(master);
+  sing(audio, voice, c, t + wait / 1000 + .02, close);
+}
+function showSound() { $("sound").textContent = muted ? "Sound off" : "Sound on"; }
+$("sound").addEventListener("click", () => {
+  muted = !muted; showSound();
+  if (audio) master.gain.setTargetAtTime(muted ? 0 : 1, audio.currentTime, .03);
+  try { localStorage.setItem("constellations-muted", muted ? "1" : "0"); } catch {}
+});
+showSound();
+
+/* ---------- Growing a constellation ---------- */
+const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+const crosses = (a, b, c, d) => cross(a,b,c) * cross(a,b,d) < 0 && cross(c,d,a) * cross(c,d,b) < 0;
+function toLine(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const t = Math.max(0, Math.min(1, ((p.x-a.x)*dx + (p.y-a.y)*dy) / (dx*dx + dy*dy)));
+  return Math.hypot(p.x - a.x - t*dx, p.y - a.y - t*dy);
+}
+function grow(raw) {
+  const word = tidy(raw), rnd = randomFrom(word.toLowerCase());
+  const pick = list => list[Math.floor(rnd() * list.length)];
+  const want = 6 + Math.floor(rnd() * 6), stars = [{x:0, y:0, turn:rnd() * 6.283}], lines = [];
+  // Each new star reaches out from an earlier one, never tangling with what is there.
+  const clear = (i, p, room) =>
+    lines.every(([a,b]) => !crosses(stars[i], p, stars[a], stars[b]) && (a === i || b === i || toLine(p, stars[a], stars[b]) > room));
+  for (let tries = 0; stars.length < want && tries < 900; tries++) {
+    const i = rnd() < .72 ? stars.length - 1 : Math.floor(rnd() * stars.length), from = stars[i];
+    const turn = from.turn + (rnd() - .5) * 2.7, reach = .65 + rnd() * .85;
+    const p = {x:from.x + Math.cos(turn) * reach, y:from.y + Math.sin(turn) * reach * .8, turn};
+    if (stars.some((s, k) => Math.hypot(s.x-p.x, s.y-p.y) < .5 || (k !== i && toLine(s, from, p) < .28)) || !clear(i, p, .28)) continue;
+    lines.push([i, stars.length]); stars.push(p);
+  }
+  // Sometimes the shape closes on itself.
+  if (rnd() < .65) {
+    let best = null;
+    for (let i = 0; i < stars.length; i++) for (let j = i + 2; j < stars.length; j++) {
+      if (lines.some(l => l.includes(i) && l.includes(j))) continue;
+      const len = Math.hypot(stars[i].x-stars[j].x, stars[i].y-stars[j].y);
+      const ok = lines.every(([a,b]) => !crosses(stars[i], stars[j], stars[a], stars[b])) &&
+                 stars.every((s,k) => k === i || k === j || toLine(s, stars[i], stars[j]) > .28);
+      if (ok && len < 1.9 && (!best || len < best.len)) best = {len, l:[i,j]};
+    }
+    if (best) lines.push(best.l);
+  }
+  const xs = stars.map(s => s.x), ys = stars.map(s => s.y);
+  const box = {x:Math.min(...xs), y:Math.min(...ys), w:Math.max(...xs) - Math.min(...xs), h:Math.max(...ys) - Math.min(...ys)};
+  for (const s of stars) { s.size = 1.7 + rnd() * 1.7; s.tint = pick(TINTS); s.phase = rnd() * 6.283; }
+  stars[Math.floor(rnd() * stars.length)].size = 4.4;
+  [...stars].sort((a,b) => b.size - a.size).forEach((s,i) => s.letter = "αβγδεζηθικλμ"[i]);
+
+  // Put each star's letter in the widest gap between its lines.
+  stars.forEach((s, i) => {
+    const out = lines.filter(l => l.includes(i)).map(([a,b]) => { const o = stars[a === i ? b : a]; return Math.atan2(o.y - s.y, o.x - s.x); }).sort((a,b) => a - b);
+    let widest = -1;
+    out.forEach((v, k) => { const gap = (k + 1 < out.length ? out[k+1] : out[0] + 2 * Math.PI) - v; if (gap > widest) { widest = gap; s.side = v + gap / 2; } });
+  });
+
+  // The tune: higher stars ring higher, in a key and rhythm chosen by the word.
+  const beat = randomFrom("tune:" + word.toLowerCase());
+  const scale = SCALES[Math.floor(beat() * SCALES.length)], root = Math.floor(beat() * 8) - 3;
+  const pitch = step => 220 * 2 ** ((root + 12 * Math.floor(step / 5) + scale[step % 5]) / 12);
+  let clock = 0;
+  for (const s of stars) {
+    const height = box.h ? 1 - (s.y - box.y) / box.h : .5;
+    s.note = pitch(Math.max(0, Math.min(11, Math.round(height * 9 + beat() * 2))));
+    s.at = clock; clock += 200 * [1, 1, 1.5][Math.floor(beat() * 3)];
+  }
+
+  const creature = pick(CREATURES), wish = WISH.test(word);
+  const said = wish && word.replace(WISH_LEAD, "") || word;
+  const fill = t => t.replace(/\{(\w)\}/g, (_, k) => k === "w" ? "“" + said + "”" : k === "n" ? COUNT[stars.length] : (/^[aeiou]/.test(creature) ? "an " : "a ") + creature);
+  return {word, stars, lines, box, wish, sung:clock, home:pitch(0),
+    name: "The " + pick(TEMPERS) + " " + creature[0].toUpperCase() + creature.slice(1),
+    first: fill(pick(wish ? WISH_ORIGINS : ORIGINS)), second: fill(pick(wish ? WISH_ENDINGS : ENDINGS))};
+}
+
+/* ---------- The sky ---------- */
+const TINTS = ["#fff6e4","#fff6e4","#cfe0ff","#a9c8ff","#ffdca6","#ffc08a"];
+const canvas = $("sky"), ctx = canvas.getContext("2d"), backdrop = document.createElement("canvas");
+const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
+let W, H, twinklers, now = null, past = [], leaving = [], slots = [], meteor = -1e9, storyTimer;
+
+function paintBackdrop() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  for (const c of [canvas, backdrop]) { c.width = W * dpr; c.height = H * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const g = backdrop.getContext("2d"), rnd = randomFrom("the sky itself");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const air = g.createLinearGradient(0, 0, 0, H);
+  air.addColorStop(0, "#050a18"); air.addColorStop(.55, "#0c1a35"); air.addColorStop(.88, "#1d3551"); air.addColorStop(1, "#2c4a5e");
+  g.fillStyle = air; g.fillRect(0, 0, W, H);
+  // Milky Way: soft clouds and dust along a slanted band
+  const bell = () => (rnd() + rnd() + rnd() + rnd() - 2) / 2, span = Math.max(W, H);
+  const along = () => { const t = rnd() * 1.3 - .15, o = bell(); return [W * t + o * span * .12, H * (.95 - t * 1.0) + o * span * .24]; };
+  for (let i = 0; i < 70; i++) {
+    const [x, y] = along(), r = span * (.05 + rnd() * .1), c = g.createRadialGradient(x, y, 0, x, y, r);
+    c.addColorStop(0, rnd() < .3 ? "rgba(214,170,140,.035)" : "rgba(140,170,220,.04)"); c.addColorStop(1, "rgba(120,150,210,0)");
+    g.fillStyle = c; g.fillRect(x - r, y - r, 2*r, 2*r);
+  }
+  const dust = Math.min(2600, W * H / 520);
+  for (let i = 0; i < dust; i++) {
+    const [x, y] = i % 3 ? along() : [rnd() * W, rnd() * H];
+    g.globalAlpha = .12 + rnd() * .4; g.fillStyle = TINTS[i % 6];
+    const s = .5 + rnd() * .7; g.fillRect(x, y, s, s);
+  }
+  g.globalAlpha = 1;
+  // Hills
+  [["#0b1828", .19, 30, 0], ["#060d17", .145, 22, 2], ["#04070d", .1, 14, 4]].forEach(([color, up, swell, shift]) => {
+    const lift = Math.min(H * up, 190 * up / .19);
+    g.fillStyle = color; g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W + 8; x += 8)
+      g.lineTo(x, H - lift - Math.sin(x / 230 + shift) * swell * .6 - Math.sin(x / 97 + shift * 2) * swell * .22);
+    g.lineTo(W + 8, H); g.fill();
+  });
+  twinklers = Array.from({length:Math.round(Math.min(260, 60 + W * H / 7000))}, () => ({
+    x:rnd() * W, y:rnd() ** 1.2 * H * .82, r:.5 + rnd() ** 3 * 1.3, tint:TINTS[Math.floor(rnd() * 6)], speed:.5 + rnd() * 1.8, phase:rnd() * 6.283, base:.3 + rnd() * .5 }));
+}
+
+function star(x, y, r, tint, alpha) {
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 6);
+  glow.addColorStop(0, tint); glow.addColorStop(.18, tint + "55"); glow.addColorStop(1, tint + "00");
+  ctx.globalAlpha = alpha; ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(x, y, r * 6, 0, 7); ctx.fill();
+  ctx.fillStyle = "#fffdf7"; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+}
+const ease = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+const LINE_GAP = 190, FLY = 900;
+const linesStart = c => c.sung + 250;
+const storyStart = c => linesStart(c) + c.lines.length * LINE_GAP + 350;
+
+// Where a constellation sits: 1 is centre stage, 0 is its small place in the sky.
+const stage = (c, time) => { const t = calm ? 1 : ease((time - c.moved) / FLY); return c.from + (c.to - c.from) * t; };
+function move(c, to, time) { c.from = stage(c, time); c.to = to; c.moved = time; }
+function layout() {
+  slots = [];
+  if (W >= 900) {
+    const rows = Math.max(1, Math.min(5, Math.floor((H * .8 - 50) / 128)));
+    for (let i = 0; i < rows; i++) for (const side of [0, 1])
+      slots.push({x:side ? W - 88 - (i % 2) * 14 : 80 + (i % 2) * 14, y:104 + i * 128 + side * 12, w:120, h:104});
+  } else {
+    const n = Math.max(3, Math.min(6, Math.floor(W / 95)));
+    for (let i = 0; i < n; i++) slots.push({x:W * (i + .5) / n, y:88, w:W / n - 12, h:76});
+  }
+  while (past.length > slots.length) past.shift();
+  past.forEach((c, i) => c.slot = i);
+  showPast();
+}
+function showPast() {
+  for (const b of [...$("past").children]) if (!past.some(c => c.button === b)) b.remove();
+  for (const c of past) {
+    if (c.button) { place(c); continue; }
+    const b = c.button = document.createElement("button"), label = document.createElement("span");
+    b.type = "button"; label.textContent = c.word; b.title = c.word; b.append(label);
+    b.setAttribute("aria-label", "Bring back " + c.word + ", " + c.name);
+    b.addEventListener("click", () => light(c));
+    place(c); $("past").append(b);
+  }
+}
+function place(c) {
+  const s = slots[c.slot];
+  Object.assign(c.button.style, {left:s.x - s.w/2 + "px", top:s.y - s.h/2 + "px", width:s.w + "px", height:s.h + "px"});
+}
+function drawConstellation(c, time, fade) {
+  const age = calm ? 1e6 : time - c.born, p = stage(c, time);
+  const top = W >= 900 ? H * .07 : 150, room = Math.max(60, c.floor - top), wide = W >= 900 ? Math.min(W - 320, 860) : W * .82;
+  const fit = (w, h, most) => Math.min(w / Math.max(c.box.w, .1), h / Math.max(c.box.h, .1), most);
+  const s0 = slots[c.slot] || slots[0], mix = (a, b) => a + (b - a) * p;
+  const k = mix(fit(s0.w - 16, s0.h - 36, 40), fit(wide, room, 190));
+  const cx = mix(s0.x, W/2), cy = mix(s0.y - 10, top + room/2), shrink = mix(.42, 1);
+  fade *= mix(.62, 1);
+  const at = s => [cx + (s.x - c.box.x - c.box.w/2) * k, cy + (s.y - c.box.y - c.box.h/2) * k];
+  ctx.strokeStyle = "#e2b866"; ctx.lineWidth = mix(.8, 1.2);
+  c.lines.forEach(([a, b], i) => {
+    const t = ease((age - linesStart(c) - i * LINE_GAP) / 480);
+    if (!t) return;
+    const [x1, y1] = at(c.stars[a]), [x2, y2] = at(c.stars[b]), len = Math.hypot(x2-x1, y2-y1), gap = Math.min(11 * shrink, len * .2);
+    const ux = (x2-x1)/len, uy = (y2-y1)/len, run = gap + (len - 2*gap) * t;
+    ctx.globalAlpha = .75 * fade;
+    ctx.beginPath(); ctx.moveTo(x1 + ux*gap, y1 + uy*gap); ctx.lineTo(x1 + ux*run, y1 + uy*run); ctx.stroke();
+  });
+  ctx.font = 'italic 14px "Palatino Linotype",Palatino,Georgia,serif';
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  c.stars.forEach((s, i) => {
+    const since = age - s.at, again = time - c.back - FLY - s.at;
+    if (since <= 0) return;
+    const [x, y] = at(s), flare = calm ? 0 : Math.max(0, 1 - since / 650, again > 0 ? 1 - again / 650 : 0), pulse = calm ? 0 : Math.sin(age / 900 + s.phase) * .1;
+    star(x, y, s.size * shrink * (1 + flare * 1.1 + pulse), s.tint, ease(since / 200) * fade);
+    ctx.globalAlpha = .75 * fade * Math.max(0, p * 2 - 1) * ease((age - storyStart(c)) / 1200);
+    ctx.fillStyle = "#b9c3d6"; ctx.fillText(s.letter, x + Math.cos(s.side) * (s.size + 14), y + Math.sin(s.side) * (s.size + 14));
+  });
+}
+function drawMeteor(age) {
+  const t = age / 900;
+  if (t < 0 || t > 1) return;
+  const x = W * (.92 - t * .62), y = H * (.05 + t * .3), tail = Math.min(W * .2, 220) * Math.sin(t * Math.PI);
+  const g = ctx.createLinearGradient(x, y, x + tail, y - tail * .5);
+  g.addColorStop(0, "#fff6e4"); g.addColorStop(1, "rgba(255,246,228,0)");
+  ctx.globalAlpha = Math.sin(t * Math.PI); ctx.strokeStyle = g; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + tail, y - tail * .5); ctx.stroke();
+}
+function frame(time) {
+  ctx.globalAlpha = 1; ctx.drawImage(backdrop, 0, 0, W, H);
+  for (const s of twinklers) {
+    ctx.globalAlpha = calm ? s.base : s.base * (.6 + .4 * Math.sin(time / 1000 * s.speed + s.phase));
+    ctx.fillStyle = s.tint; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
+  }
+  leaving = leaving.filter(c => time - c.left < 700);
+  for (const c of leaving) drawConstellation(c, time, 1 - Math.max(0, time - c.left) / 700);
+  for (const c of past) drawConstellation(c, time, 1);
+  if (now) drawConstellation(now, time, 1);
+  if (!calm) drawMeteor(time - meteor);
+  requestAnimationFrame(frame);
+}
+const measure = () => { if (now) now.floor = Math.max(H * .2, $("story").getBoundingClientRect().top - 34); };
+
+const same = (a, b) => a.word.toLowerCase() === b.word.toLowerCase();
+function light(next) {
+  const time = performance.now(), returning = past.includes(next), had = now && !(same(now, next));
+  if (returning) past = past.filter(c => c !== next);
+  if (had) {
+    // The last word drifts off to a free place; when the sky is full, the oldest gives up its own.
+    let slot = slots.findIndex((_, i) => !past.some(c => c.slot === i));
+    if (slot < 0) { const oldest = past.shift(); slot = oldest.slot; oldest.left = time; leaving.push(oldest); }
+    now.slot = slot; now.button = null; move(now, 0, time); past.push(now);
+  }
+  now = next;
+  let wait, close;
+  if (returning) {
+    now.back = time; move(now, 1, time);
+    wait = FLY; close = now.sung + 250;
+  } else {
+    now.from = now.to = 1; now.moved = 0; now.back = Infinity;
+    wait = (had ? 600 : 100) + (now.wish ? 800 : 0); now.born = time + wait;
+    if (now.wish) meteor = time + 100;
+    close = storyStart(now);
+  }
+  $("story").classList.remove("show");
+  $("name").textContent = now.name; $("l1").textContent = now.first; $("l2").textContent = now.second;
+  measure(); showPast();
+  clearTimeout(storyTimer);
+  storyTimer = setTimeout(() => $("story").classList.add("show"), calm ? 0 : returning ? FLY : wait + close);
+  play(now, wait, close);
+}
+$("ask").addEventListener("submit", e => {
+  e.preventDefault();
+  const word = tidy($("word").value);
+  if (!word) return $("word").focus();
+  const next = grow(word);
+  light(past.find(c => same(c, next)) || next);
+  $("word").select();
+});
+addEventListener("resize", () => { paintBackdrop(); layout(); measure(); });
+paintBackdrop(); layout();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
